@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.SystemClock
+import android.util.Log
 import android.view.ActionMode
 import android.view.Gravity
 import android.view.InputDevice
@@ -422,6 +423,7 @@ internal fun ChapterWebView(
                                 maxLength = currentSelectionScanLength.value,
                             ),
                         ) { result ->
+                            Log.i("HoshiStylus", "Circle result=$result")
                             StylusCircledResult.fromWebViewResult(result)?.let { circled ->
                                 currentOnStylusCircled.value(circled)
                             }
@@ -438,6 +440,7 @@ internal fun ChapterWebView(
                                 id = id,
                             ),
                         ) { result ->
+                            Log.i("HoshiStylus", "Line highlight result=$result")
                             val change = ReaderHighlightResult.fromWebViewResult(result) ?: return@evaluateJavascript
                             currentOnHighlightChanged.value(color, id, change)
                             val createdIds = when (change) {
@@ -457,6 +460,7 @@ internal fun ChapterWebView(
                         webView.evaluateJavascript(
                             ReaderStylusCommand.eraseHighlightAtStroke(gesture.points),
                         ) { result ->
+                            Log.i("HoshiStylus", "Erase result=$result")
                             val removedIds = StylusEraseResult.fromWebViewResult(result)?.removedIds.orEmpty()
                             if (removedIds.isNotEmpty()) {
                                 currentOnStylusHighlightsErased.value(removedIds)

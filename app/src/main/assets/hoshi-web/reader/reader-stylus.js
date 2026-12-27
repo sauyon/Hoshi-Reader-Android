@@ -262,12 +262,49 @@
             }
           }
         }
-        if (inside) enclosed.push(c);
+        if (inside) enclosed.push({ candidate: c, index: i });
+      }
+
+      // Partition enclosed chars into contiguous DOM-order clusters so grazing an
+      // adjacent vertical column never bridges unrelated characters in between.
+      var chosen = [];
+      if (enclosed.length) {
+        var clusters = [];
+        var currentCluster = [enclosed[0]];
+        for (var ci = 1; ci < enclosed.length; ci++) {
+          if (enclosed[ci].index - enclosed[ci - 1].index <= 3) {
+            currentCluster.push(enclosed[ci]);
+          } else {
+            clusters.push(currentCluster);
+            currentCluster = [enclosed[ci]];
+          }
+        }
+        clusters.push(currentCluster);
+        var centerX = (bounds.left + bounds.right) * 0.5;
+        var centerY = (bounds.top + bounds.bottom) * 0.5;
+        var bestCluster = clusters[0];
+        var bestClusterScore = -Infinity;
+        for (var k = 0; k < clusters.length; k++) {
+          var cl = clusters[k];
+          var avgDist = 0;
+          for (var m = 0; m < cl.length; m++) {
+            var r = cl[m].candidate.rect;
+            avgDist += Math.hypot(r.cx - centerX, r.cy - centerY);
+          }
+          avgDist /= cl.length;
+          // Strongly prefer larger enclosed cluster; break ties by closeness to circle center.
+          var score = cl.length * 100 - avgDist;
+          if (score > bestClusterScore) {
+            bestClusterScore = score;
+            bestCluster = cl;
+          }
+        }
+        chosen = bestCluster.map(function(item) { return item.candidate; });
       }
 
       // Fallback: if the circle closely wrapped a character but missed its exact center,
       // pick the character closest to the circle centroid.
-      if (!enclosed.length) {
+      if (!chosen.length) {
         var cx = (bounds.left + bounds.right) * 0.5;
         var cy = (bounds.top + bounds.bottom) * 0.5;
         var nearest = null;
@@ -279,13 +316,13 @@
             nearest = candidates[j];
           }
         }
-        if (nearest) enclosed.push(nearest);
+        if (nearest) chosen.push(nearest);
       }
 
-      if (!enclosed.length) return null;
+      if (!chosen.length) return null;
 
-      var first = enclosed[0];
-      var last = enclosed[enclosed.length - 1];
+      var first = chosen[0];
+      var last = chosen[chosen.length - 1];
       var fullRange = document.createRange();
       fullRange.setStart(first.node, first.start);
       fullRange.setEnd(last.node, last.end);

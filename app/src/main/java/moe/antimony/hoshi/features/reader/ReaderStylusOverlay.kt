@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import kotlinx.serialization.Serializable
@@ -159,6 +161,11 @@ internal class ReaderStylusTouchListener(
                     isEraser = capturedEraser,
                     isEraseModifier = capturedModifier,
                 )
+                Log.i(
+                    TAG,
+                    "Classified gesture=${gesture?.javaClass?.simpleName} points=${capturedPoints.size} " +
+                        "vertical=${isVerticalWriting()} eraser=$capturedEraser mod=$capturedModifier",
+                )
                 if (gesture != null) {
                     onStylusGesture(gesture)
                 }
@@ -181,10 +188,15 @@ internal class ReaderStylusTouchListener(
     }
 
     companion object {
+        private const val TAG = "HoshiStylus"
+
         fun isStylusEvent(event: MotionEvent): Boolean {
             if (event.pointerCount <= 0) return false
             val tool = event.getToolType(0)
-            return tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+            if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
+                return true
+            }
+            return tool == MotionEvent.TOOL_TYPE_UNKNOWN && event.isFromSource(InputDevice.SOURCE_STYLUS)
         }
 
         private fun hasStylusEraseButton(event: MotionEvent): Boolean {

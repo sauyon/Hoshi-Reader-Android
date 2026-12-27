@@ -6,8 +6,11 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.DialogInterface.BUTTON_NEGATIVE
 import android.content.DialogInterface.BUTTON_POSITIVE
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import androidx.core.net.toUri
 import android.os.Process
@@ -154,6 +157,7 @@ internal class OutdatedWebViewNotice(
     }
 
     private fun showDialog(activity: Activity, text: CharSequence, action: String?): AlertDialog {
+        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.hoshi_webview_upgrade_title)
             .setMessage(text)
@@ -166,9 +170,22 @@ internal class OutdatedWebViewNotice(
                 }
             }
             .create()
+        dialog.window?.setDimAmount(0f)
+        dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         dialog.show()
-        dialog.findViewById<TextView>(android.R.id.message)?.movementMethod =
-            LinkMovementMethod.getInstance()
+        val panel = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = 16f * density
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.BLACK)
+        }
+        dialog.window?.setBackgroundDrawable(panel)
+        dialog.window?.setElevation(0f)
+        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            setTextColor(Color.BLACK)
+            movementMethod = LinkMovementMethod.getInstance()
+        }
+        dialog.getButton(BUTTON_POSITIVE)?.setTextColor(Color.BLACK)
+        dialog.getButton(BUTTON_NEGATIVE)?.setTextColor(Color.BLACK)
         return dialog
     }
 }
