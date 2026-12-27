@@ -1,0 +1,164 @@
+---
+name: Fork Build arm64-v8a APK
+
+"on":
+  push:
+    branches:
+      - feat/webview-upgrade
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    if: github.repository != 'HuangAntimony/Hoshi-Reader-Android'
+    name: Build arm64-v8a APK (webview-upgrade)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BUILD_TOOLS_VERSION: "37.0.0"
+      CMAKE_VERSION: "3.31.6"
+      NDK_VERSION: "29.0.14206865"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Initialize required submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init --recursive third_party/hoshidicts-kotlin-bridge
+          git submodule status --recursive
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager \
+            "platforms;android-37.1" \
+            "build-tools;${BUILD_TOOLS_VERSION}" \
+            "cmake;${CMAKE_VERSION}" \
+            "ndk;${NDK_VERSION}"
+          ndk_home="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${ndk_home}" >> "${GITHUB_ENV}"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src/main/rust/hoshiepub
+
+      - name: Install cargo-ndk
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
+
+      - name: Restore Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate self-signed fork keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          keystore="${RUNNER_TEMP}/hoshi-fork-release.jks"
+          keytool -genkeypair -v \
+            -keystore "$keystore" \
+            -storepass "hoshi-fork-pass" \
+            -alias "hoshi-fork" \
+            -keypass "hoshi-fork-pass" \
+            -keyalg RSA -keysize 2048 -validity 9125 \
+            -dname "CN=Hoshi Reader Fork, OU=WebViewUpgrade, O=sauyon, C=US"
+          echo "ANDROID_KEYSTORE_FILE=$keystore" >> "${GITHUB_ENV}"
+          echo "ANDROID_KEYSTORE_PASSWORD=hoshi-fork-pass" >> "${GITHUB_ENV}"
+          echo "ANDROID_KEY_ALIAS=hoshi-fork" >> "${GITHUB_ENV}"
+          echo "ANDROID_KEY_PASSWORD=hoshi-fork-pass" >> "${GITHUB_ENV}"
+
+      - name: Test, lint, and build arm64-v8a release & debug APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit_sha="$(git rev-parse HEAD)"
+          short_sha="${commit_sha:0:7}"
+          ./gradlew --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            :webview-upgrade:test \
+            :webview-upgrade:lint \
+            :app:lintVitalRelease \
+            :app:assembleRelease \
+            :app:assembleDebug \
+            "-PreleaseAbi=arm64-v8a" \
+            "-PbuildCommitSha=${commit_sha}"
+
+          build_tools="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Hoshi-Reader-webview-upgrade-${short_sha}-arm64-v8a-release.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Hoshi-Reader-webview-upgrade-${short_sha}-debug.apk"
+
+          for apk in dist/*.apk; do
+            echo "=== Verifying $apk ==="
+            "${build_tools}/apksigner" verify --print-certs "$apk"
+            "${build_tools}/aapt2" dump badging "$apk" | head -n 10
+            "${build_tools}/aapt2" dump xmltree "$apk" --file AndroidManifest.xml | grep -E "HoshiWebViewUpgradeInitializer|StubSandboxedProcessService|com\.google\.android\.webview" | head -n 25
+          done
+
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import zipfile
+
+          for apk_path in sorted(Path("dist").glob("*.apk")):
+              with zipfile.ZipFile(apk_path) as apk:
+                  names = apk.namelist()
+                  abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.endswith(".so")})
+                  assert "arm64-v8a" in abis, (apk_path.name, abis)
+                  assert "lib/arm64-v8a/libhoshiepub.so" in names, apk_path.name
+                  dex_blob = b"".join(apk.read(n) for n in names if n.endswith(".dex"))
+                  for needle in [
+                      b"HoshiWebViewUpgradeInitializer",
+                      b"Lcom/norman/webviewup/lib/WebViewReplace;",
+                      b"Lcom/norman/webviewup/lib/sandbox/stub/StubSandboxedProcessService0;",
+                  ]:
+                      assert needle in dex_blob, f"{apk_path.name} missing {needle!r}"
+                  print(f"OK {apk_path.name}: abis={abis}, size={apk_path.stat().st_size}")
+          PYCODE
+
+      - name: Upload built APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: hoshi-webview-upgrade-apks
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+      - name: Upload failure reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-build-failure-reports
+          path: |
+            webview-upgrade/build/test-results/
+            webview-upgrade/build/reports/
+            app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7

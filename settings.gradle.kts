@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Hoshi Reader"
 include(":app")
+include(":webview-upgrade")

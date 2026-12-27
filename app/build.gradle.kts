@@ -168,6 +168,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":webview-upgrade"))
     implementation(libs.google.play.services.auth)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.browser)

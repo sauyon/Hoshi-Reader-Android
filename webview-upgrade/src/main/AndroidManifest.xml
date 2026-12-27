@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Android 11+ package visibility for probing and swapping to sideloaded WebView APKs. -->
+    <queries>
+        <package android:name="com.google.android.webview" />
+        <package android:name="com.google.android.webview.beta" />
+        <package android:name="com.google.android.webview.dev" />
+        <package android:name="com.google.android.webview.canary" />
+        <package android:name="com.android.webview" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.huawei.webview" />
+    </queries>
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application>
+        <!-- Runs during ContentProvider initialization, strictly before HoshiApplication.onCreate()
+             and before any WebView provider binding occurs. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="moe.antimony.hoshi.webviewupgrade.HoshiWebViewUpgradeInitializer"
+                android:value="androidx.startup" />
+        </provider>
+
+        <!-- Stub renderer processes used when loading a per-app downloaded Chromium WebView. -->
+        <service
+            android:name="com.norman.webviewup.lib.sandbox.stub.StubSandboxedProcessService0"
+            android:exported="false"
+            android:process=":sandboxed_process0" />
+        <service
+            android:name="com.norman.webviewup.lib.sandbox.stub.StubSandboxedProcessService1"
+            android:exported="false"
+            android:process=":sandboxed_process1" />
+        <service
+            android:name="com.norman.webviewup.lib.sandbox.stub.StubSandboxedProcessService2"
+            android:exported="false"
+            android:process=":sandboxed_process2" />
+        <service
+            android:name="com.norman.webviewup.lib.sandbox.stub.StubSandboxedProcessService3"
+            android:exported="false"
+            android:process=":sandboxed_process3" />
+        <service
+            android:name="com.norman.webviewup.lib.sandbox.stub.StubSandboxedProcessService4"
+            android:exported="false"
+            android:process=":sandboxed_process4" />
+    </application>
+</manifest>
