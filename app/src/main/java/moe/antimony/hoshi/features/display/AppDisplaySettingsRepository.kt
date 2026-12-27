@@ -55,6 +55,7 @@ fun Context.appDisplaySettingsRepository(
 class AppDisplaySettingsRepository(
     private val dataStore: DataStore<Preferences>,
     private val migrationSource: AppDisplaySettingsMigrationSource? = null,
+    private val isEInkDevice: () -> Boolean = EInkDeviceDetector::isEInkDevice,
 ) {
     private val migrationMutex = Mutex()
 
@@ -71,12 +72,21 @@ class AppDisplaySettingsRepository(
             val current = dataStore.data.first().readSettings()
             if (current != null && current.migrationVersion >= CurrentMigrationVersion) return
 
-            val migrated = migrate(migrationSource?.loadMigrationPayload())
+            val migrated = if (current != null && current.migrationVersion >= 1) {
+                migrateToEInkAutoDefault(current)
+            } else {
+                migrate(migrationSource?.loadMigrationPayload())
+            }
             dataStore.edit { preferences ->
                 val latest = preferences.readSettings()
                 if (latest == null || latest.migrationVersion < CurrentMigrationVersion) {
+                    val resolved = if (latest != null && latest.migrationVersion >= 1) {
+                        migrateToEInkAutoDefault(latest)
+                    } else {
+                        migrated
+                    }
                     preferences[KEY_SETTINGS] = json.encodeToString(
-                        migrated.copy(migrationVersion = CurrentMigrationVersion).normalized(),
+                        resolved.copy(migrationVersion = CurrentMigrationVersion).normalized(),
                     )
                 }
             }
@@ -116,6 +126,20 @@ class AppDisplaySettingsRepository(
 
     private fun migrate(payload: AppDisplayMigrationPayload?): AppDisplaySettings =
         payload?.activeSettings?.let(::migrateLegacy) ?: defaultSettings()
+
+    private fun migrateToEInkAutoDefault(existing: AppDisplaySettings): AppDisplaySettings {
+        if (!isEInkDevice() || existing.eInkMode) return existing
+        val isStockUntouched = existing.autoSwitch &&
+            existing.accentSource == DisplayAccentSource.System &&
+            existing.lightPalette.preset == DisplayPalettePreset.Light &&
+            existing.darkPalette.preset == DisplayPalettePreset.Dark
+        return if (isStockUntouched) existing.copy(eInkMode = true) else existing
+    }
+
+    private fun defaultSettings(): AppDisplaySettings = AppDisplaySettings(
+        eInkMode = isEInkDevice(),
+        migrationVersion = CurrentMigrationVersion,
+    )
 
     private fun migrateLegacy(legacy: LegacyDisplaySettingsSnapshot): AppDisplaySettings {
         val custom = DisplayPaletteSelection(
@@ -157,16 +181,12 @@ class AppDisplaySettingsRepository(
 
     companion object {
         const val DataStoreName = "app-display-settings"
-        const val CurrentMigrationVersion = 1
+        const val CurrentMigrationVersion = 2
 
         private val KEY_SETTINGS = stringPreferencesKey("settings")
         private val json = Json {
             encodeDefaults = true
             ignoreUnknownKeys = true
         }
-
-        private fun defaultSettings(): AppDisplaySettings = AppDisplaySettings(
-            migrationVersion = CurrentMigrationVersion,
-        )
     }
 }

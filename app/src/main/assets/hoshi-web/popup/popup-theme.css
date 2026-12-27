@@ -243,3 +243,10 @@ html[data-hoshi-color-scheme="dark"][data-hoshi-eink-mode="true"] .audio-candida
 html[data-hoshi-color-scheme="dark"][data-hoshi-eink-mode="true"] .overlay {
     border-top: 1px solid #fff !important;
 }
+
+html[data-hoshi-eink-mode="true"],
+html[data-hoshi-eink-mode="true"] * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+}

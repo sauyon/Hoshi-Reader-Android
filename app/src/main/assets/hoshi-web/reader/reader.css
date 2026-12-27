@@ -180,3 +180,51 @@ ruby.furigana-hidden {
   background-color: rgba(100, 160, 255, 0.4);
   color: inherit;
 }
+
+/* E-Ink optimizations: eliminate CSS transitions/animations, replace muddy gray
+   fills with crisp monochrome underlines, and use high-contrast links/search. */
+html[data-hoshi-reader-eink-mode="true"],
+html[data-hoshi-reader-eink-mode="true"] * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] a {
+    color: inherit !important;
+    text-decoration: underline !important;
+    text-underline-offset: 2px !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] ::highlight(hoshi-search) {
+    background-color: var(--hoshi-text-color) !important;
+    color: var(--hoshi-background-color) !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight {
+    background-color: transparent !important;
+    text-decoration-line: underline !important;
+    text-decoration-color: var(--hoshi-eink-line-color) !important;
+    text-decoration-thickness: 2px !important;
+    text-underline-offset: 2px !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight-yellow {
+    text-decoration-style: solid !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight-green {
+    text-decoration-style: double !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight-blue {
+    text-decoration-style: dashed !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight-pink {
+    text-decoration-style: dotted !important;
+}
+
+html[data-hoshi-reader-eink-mode="true"] .hoshi-highlight-purple {
+    text-decoration-style: wavy !important;
+}
