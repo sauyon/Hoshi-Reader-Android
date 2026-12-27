@@ -54,7 +54,11 @@ internal class ReaderPageTurnHost(
     private val navigateAgain: (ReaderNavigationDirection) -> Unit,
 ) : FrameLayout(context) {
     val reader = HoshiReaderWebView(context)
-    init { addView(reader, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT) }
+    val stylusInkOverlay = ReaderStylusInkOverlayView(context)
+    init {
+        addView(reader, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        addView(stylusInkOverlay, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
 
     private var style = ReaderPageTurnAnimation.Off
     private var paper = 0

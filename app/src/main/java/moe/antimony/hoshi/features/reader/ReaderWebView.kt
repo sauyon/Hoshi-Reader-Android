@@ -188,6 +188,8 @@ fun ReaderWebView(
     var highlights by remember(bookRoot) {
         mutableStateOf<List<ReaderHighlight>?>(if (bookRoot == null) emptyList() else null)
     }
+    var stylusBanner by remember(bookRoot) { mutableStateOf<ReaderStylusBanner?>(null) }
+    var stylusHighlightColor by remember(bookRoot) { mutableStateOf(HighlightColor.Yellow) }
     LaunchedEffect(bookRoot, bookRepository) {
         highlights = if (bookRoot != null) {
             bookRepository.loadHighlights(bookRoot)
@@ -311,6 +313,9 @@ fun ReaderWebView(
     }
     val effectiveSettings = stateHolder.effectiveSettings
     val readerPosition = stateHolder.readerPosition
+    LaunchedEffect(readerPosition.displayedPosition) {
+        stylusBanner = null
+    }
     val paragraphMode = effectiveSettings.viewMode == ReaderViewMode.Paginated && effectiveSettings.paragraphMode
     val continuousBook = effectiveSettings.viewMode == ReaderViewMode.Continuous
     val playbackChapter = if (hasStartedTtsSession) ttsState.sentence?.chapter else lastSasayakiCue?.cue?.chapterIndex
@@ -366,6 +371,7 @@ fun ReaderWebView(
         dictionarySettings,
         effectiveSettings.popupSwipeToDismiss,
         effectiveSettings.popupSwipeThreshold,
+        effectiveSettings.eInkMode,
         effectiveSettings.popupReducedMotionScrolling,
         effectiveSettings.popupReducedMotionScrollPercent,
         effectiveSettings.popupReducedMotionSwipeThreshold,
@@ -385,7 +391,7 @@ fun ReaderWebView(
             settings = dictionarySettings,
             swipeToDismiss = effectiveSettings.popupSwipeToDismiss,
             swipeThreshold = effectiveSettings.popupSwipeThreshold,
-            reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling,
+            reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling || effectiveSettings.eInkMode,
             reducedMotionScrollPercent = effectiveSettings.popupReducedMotionScrollPercent,
             reducedMotionSwipeThreshold = effectiveSettings.popupReducedMotionSwipeThreshold,
             audioSettings = popupAudioSettings,
@@ -611,6 +617,70 @@ fun ReaderWebView(
             webView?.evaluateJavascript(ReaderHighlightCommand.Remove(highlight.id).source, null)
         }
     }
+    fun removeHighlightsById(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        val current = highlights.orEmpty()
+        val removed = current.filter { it.id in idSet }
+        if (removed.isNotEmpty()) {
+            persistHighlights(current.filterNot { it.id in idSet })
+        }
+        ids.forEach { id ->
+            webView?.evaluateJavascript(ReaderHighlightCommand.Remove(id).source, null)
+        }
+    }
+    fun restoreErasedHighlights(restored: List<ReaderHighlight>) {
+        if (restored.isEmpty()) return
+        val existingIds = highlights.orEmpty().mapTo(mutableSetOf()) { it.id }
+        val toRestore = restored.filterNot { it.id in existingIds }
+        if (toRestore.isEmpty()) return
+        val next = highlights.orEmpty() + toRestore
+        persistHighlights(next)
+        if (effectiveSettings.viewMode == ReaderViewMode.Continuous) {
+            val json = ReaderHighlights.bookHighlightsJson(next, book) ?: "{}"
+            webView?.evaluateJavascript("window.hoshiHighlights?.reconcileBookHighlights($json)", null)
+        } else {
+            val chapter = currentLoadChapter()
+            val chapterRestored = toRestore.filter { ReaderHighlights.chapterContains(it, book.bookInfo, chapter) }
+            val json = ReaderHighlights.chapterHighlightsJson(chapterRestored, book.bookInfo, chapter)
+            if (json != null) {
+                webView?.evaluateJavascript("window.hoshiHighlights?.applyHighlights($json, true)", null)
+            }
+        }
+    }
+    fun recolorStylusHighlights(ids: List<String>, color: HighlightColor) {
+        val currentBanner = stylusBanner as? ReaderStylusBanner.HighlightCreated
+        if (currentBanner != null && currentBanner.color == color) return
+        stylusHighlightColor = color
+        ids.forEach { id ->
+            webView?.evaluateJavascript(ReaderStylusCommand.recolorHighlight(id, color.rawValue)) { result ->
+                ReaderHighlightResult.fromWebViewResult(result)?.let { change ->
+                    changeHighlight(color, id, change)
+                }
+            }
+        }
+        stylusBanner = ReaderStylusBanner.HighlightCreated(ids, color)
+    }
+    fun highlightCircledSelection() {
+        val color = stylusHighlightColor
+        val id = java.util.UUID.randomUUID().toString()
+        webView?.evaluateJavascript(ReaderStylusCommand.highlightLastCircled(color.rawValue, id)) { result ->
+            val change = ReaderHighlightResult.fromWebViewResult(result) ?: return@evaluateJavascript
+            changeHighlight(color, id, change)
+            val createdIds = when (change) {
+                is ReaderHighlightCreationResult -> listOf(change.id ?: id)
+                is ReaderHighlightResult.Batch -> change.changes
+                    .filterIsInstance<ReaderHighlightCreationResult>()
+                    .mapNotNull { it.id }
+                else -> emptyList()
+            }
+            stylusBanner = if (createdIds.isNotEmpty()) {
+                ReaderStylusBanner.HighlightCreated(createdIds, color)
+            } else {
+                null
+            }
+        }
+    }
     fun toggleStatisticsTracking() {
         val tracker = statisticsTracker ?: return
         if (tracker.state.isTracking) {
@@ -679,7 +749,7 @@ fun ReaderWebView(
                 height = effectiveSettings.popupHeight,
                 swipeToDismiss = effectiveSettings.popupSwipeToDismiss,
                 swipeThreshold = effectiveSettings.popupSwipeThreshold,
-                reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling,
+                reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling || effectiveSettings.eInkMode,
                 reducedMotionScrollPercent = effectiveSettings.popupReducedMotionScrollPercent,
                 reducedMotionSwipeThreshold = effectiveSettings.popupReducedMotionSwipeThreshold,
                 popupScale = effectiveSettings.popupScale,
@@ -707,7 +777,7 @@ fun ReaderWebView(
                 height = effectiveSettings.popupHeight,
                 swipeToDismiss = effectiveSettings.popupSwipeToDismiss,
                 swipeThreshold = effectiveSettings.popupSwipeThreshold,
-                reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling,
+                reducedMotionScrolling = effectiveSettings.popupReducedMotionScrolling || effectiveSettings.eInkMode,
                 reducedMotionScrollPercent = effectiveSettings.popupReducedMotionScrollPercent,
                 reducedMotionSwipeThreshold = effectiveSettings.popupReducedMotionSwipeThreshold,
                 popupScale = effectiveSettings.popupScale,
@@ -1268,6 +1338,7 @@ fun ReaderWebView(
         }
     }
     fun handleReaderTapOutside() {
+        stylusBanner = null
         cancelReaderAutoPage()
         if (stateHolder.lookupPopups.isEmpty()) {
             rootSelectionHighlight = null
@@ -2390,6 +2461,25 @@ fun ReaderWebView(
                             onReaderInput = pageMeasurementScheduler::onForegroundActivity,
                             onImageTapped = ::openFullscreenImage,
                             onHighlightChanged = ::changeHighlight,
+                            stylusHighlightColor = stylusHighlightColor,
+                            onStylusCircled = { circled ->
+                                stylusBanner = ReaderStylusBanner.CircledSelection(
+                                    text = circled.text,
+                                    sentence = circled.sentence,
+                                )
+                            },
+                            onStylusHighlightCreated = { ids, color ->
+                                stylusBanner = ReaderStylusBanner.HighlightCreated(ids, color)
+                            },
+                            onStylusHighlightsErased = { removedIds ->
+                                val idSet = removedIds.toSet()
+                                val current = highlights.orEmpty()
+                                val removed = current.filter { it.id in idSet }
+                                if (removed.isNotEmpty()) {
+                                    persistHighlights(current.filterNot { it.id in idSet })
+                                    stylusBanner = ReaderStylusBanner.HighlightErased(removed)
+                                }
+                            },
                             ttsEnabled = ttsEnabled,
                             onTtsReplacementSelected = { selection -> if (ttsEnabled) ttsSelection = selection },
                             readerPopupBridgeHolder = readerPopupBridgeHolder,
@@ -2467,6 +2557,32 @@ fun ReaderWebView(
             onToggleFocusMode = ::handleReaderTapOutside,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        stylusBanner?.let { banner ->
+            ReaderStylusActionBar(
+                banner = banner,
+                onTranslate = { text ->
+                    launchStylusTranslateOrShare(context, text)
+                    stylusBanner = null
+                },
+                onCopy = { text ->
+                    copyStylusTextToClipboard(context, text)
+                },
+                onHighlightCircled = ::highlightCircledSelection,
+                onRecolorHighlight = ::recolorStylusHighlights,
+                onUndoCreateHighlight = { ids ->
+                    removeHighlightsById(ids)
+                    stylusBanner = null
+                },
+                onUndoEraseHighlight = { restored ->
+                    restoreErasedHighlights(restored)
+                    stylusBanner = null
+                },
+                onDismiss = { stylusBanner = null },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 56.dp),
+            )
+        }
         if (!scrubbing) ReaderBottomSafeProgress(
             focusMode = focusMode,
             state = sheetChrome,

@@ -22,6 +22,7 @@ internal data class ReaderWebAssets(
     val readerSasayakiJs: String,
     val highlightsJs: String,
     val readerCss: String,
+    val readerStylusJs: String = "",
 ) {
     // Bound to this immutable asset snapshot; copy() gets its own compiled templates.
     internal val paginationSource by lazy { ReaderPaginationAssetSource.from(this) }
@@ -50,6 +51,7 @@ internal data class ReaderWebAssets(
                 readerSasayakiJs = context.readAsset("hoshi-web/reader/reader-sasayaki.js"),
                 highlightsJs = context.readAsset("hoshi-web/reader/highlights.js"),
                 readerCss = context.readAsset("hoshi-web/reader/reader.css"),
+                readerStylusJs = context.readAsset("hoshi-web/reader/reader-stylus.js"),
             )
 
         private fun Context.readAsset(path: String): String =

@@ -156,6 +156,7 @@ data class ReaderSettings(
     @Transient val keepScreenOnWhileReading: Boolean = false,
     @Transient val lockCurrentOrientation: Boolean = false,
     @Transient val openLastReadBookOnLaunch: Boolean = false,
+    @Transient val stylusGesturesEnabled: Boolean = true,
     @Transient val displaySettings: AppDisplaySettings? = null,
 ) {
     val continuousMode: Boolean
@@ -482,6 +483,7 @@ class ReaderSettingsRepository(
             keepScreenOnWhileReading = preferences[KEY_KEEP_SCREEN_ON_WHILE_READING] ?: false,
             lockCurrentOrientation = preferences[KEY_LOCK_CURRENT_ORIENTATION] ?: false,
             openLastReadBookOnLaunch = preferences[KEY_OPEN_LAST_READ_BOOK_ON_LAUNCH] ?: false,
+            stylusGesturesEnabled = preferences[KEY_STYLUS_GESTURES_ENABLED] ?: true,
         )
 
     private fun MutablePreferences.writeGlobalReaderSettings(settings: ReaderSettings) {
@@ -499,6 +501,7 @@ class ReaderSettingsRepository(
         this[KEY_KEEP_SCREEN_ON_WHILE_READING] = settings.keepScreenOnWhileReading
         this[KEY_LOCK_CURRENT_ORIENTATION] = settings.lockCurrentOrientation
         this[KEY_OPEN_LAST_READ_BOOK_ON_LAUNCH] = settings.openLastReadBookOnLaunch
+        this[KEY_STYLUS_GESTURES_ENABLED] = settings.stylusGesturesEnabled
     }
 
     companion object {
@@ -521,6 +524,7 @@ class ReaderSettingsRepository(
         private val KEY_KEEP_SCREEN_ON_WHILE_READING = booleanPreferencesKey("keepScreenOnWhileReading")
         private val KEY_LOCK_CURRENT_ORIENTATION = booleanPreferencesKey("lockCurrentOrientation")
         private val KEY_OPEN_LAST_READ_BOOK_ON_LAUNCH = booleanPreferencesKey("openLastReadBookOnLaunch")
+        private val KEY_STYLUS_GESTURES_ENABLED = booleanPreferencesKey("stylusGesturesEnabled")
     }
 }
 

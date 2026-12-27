@@ -5,6 +5,7 @@ name: Fork Build arm64-v8a APK
   push:
     branches:
       - feat/webview-upgrade
+      - feat/nomad-stylus
   workflow_dispatch:
 
 permissions:
@@ -77,18 +78,27 @@ jobs:
       - name: Restore Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate self-signed fork keystore
+      - name: Configure fork signing keystore
         shell: bash
+        env:
+          FORK_KEYSTORE_B64: ${{ secrets.FORK_RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          keystore="${RUNNER_TEMP}/hoshi-fork-release.jks"
-          keytool -genkeypair -v \
-            -keystore "$keystore" \
-            -storepass "hoshi-fork-pass" \
-            -alias "hoshi-fork" \
-            -keypass "hoshi-fork-pass" \
-            -keyalg RSA -keysize 2048 -validity 9125 \
-            -dname "CN=Hoshi Reader Fork, OU=WebViewUpgrade, O=sauyon, C=US"
+          if [[ -n "${FORK_KEYSTORE_B64}" ]]; then
+            keystore="${RUNNER_TEMP}/hoshi-fork-release.p12"
+            printf '%s' "${FORK_KEYSTORE_B64}" | base64 --decode > "$keystore"
+            echo "Using persistent fork signing keystore."
+          else
+            keystore="${RUNNER_TEMP}/hoshi-fork-release.jks"
+            keytool -genkeypair -v \
+              -keystore "$keystore" \
+              -storepass "hoshi-fork-pass" \
+              -alias "hoshi-fork" \
+              -keypass "hoshi-fork-pass" \
+              -keyalg RSA -keysize 2048 -validity 9125 \
+              -dname "CN=Hoshi Reader Fork, OU=WebViewUpgrade, O=sauyon, C=US"
+            echo "Using ephemeral fork signing keystore."
+          fi
           echo "ANDROID_KEYSTORE_FILE=$keystore" >> "${GITHUB_ENV}"
           echo "ANDROID_KEYSTORE_PASSWORD=hoshi-fork-pass" >> "${GITHUB_ENV}"
           echo "ANDROID_KEY_ALIAS=hoshi-fork" >> "${GITHUB_ENV}"
@@ -103,17 +113,26 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             :webview-upgrade:test \
-            :webview-upgrade:lint \
+            :webview-upgrade:lint
+          ./gradlew --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            :app:testDebugUnitTest \
+            --tests "moe.antimony.hoshi.features.reader.ReaderStylusGestureClassifierTest" \
+            --tests "moe.antimony.hoshi.features.display.EInkDeviceDetectorTest" \
+            --tests "moe.antimony.hoshi.features.display.AppDisplaySettingsRepositoryTest" \
+            --tests "moe.antimony.hoshi.features.reader.ReaderSettingsRepositoryTest" \
+            --tests "moe.antimony.hoshi.features.reader.ReaderHighlightBehaviorTest" \
+            --tests "moe.antimony.hoshi.ui.theme.HoshiReaderThemeTest"
+          ./gradlew --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             :app:lintVitalRelease \
             :app:assembleRelease \
-            :app:assembleDebug \
             "-PreleaseAbi=arm64-v8a" \
             "-PbuildCommitSha=${commit_sha}"
 
           build_tools="${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Hoshi-Reader-webview-upgrade-${short_sha}-arm64-v8a-release.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Hoshi-Reader-webview-upgrade-${short_sha}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/Hoshi-Reader-nomad-${short_sha}-arm64-v8a-release.apk"
 
           for apk in dist/*.apk; do
             echo "=== Verifying $apk ==="
@@ -132,6 +151,7 @@ jobs:
                   abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.endswith(".so")})
                   assert "arm64-v8a" in abis, (apk_path.name, abis)
                   assert "lib/arm64-v8a/libhoshiepub.so" in names, apk_path.name
+                  assert "assets/hoshi-web/reader/reader-stylus.js" in names, apk_path.name
                   dex_blob = b"".join(apk.read(n) for n in names if n.endswith(".dex"))
                   for needle in [
                       b"HoshiWebViewUpgradeInitializer",

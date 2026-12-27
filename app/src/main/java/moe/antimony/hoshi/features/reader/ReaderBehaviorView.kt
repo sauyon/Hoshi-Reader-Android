@@ -139,6 +139,14 @@ internal fun ReaderBehaviorContent(
                         onSettingsChange { current -> current.copy(lockCurrentOrientation = it) }
                     },
                 )
+                SettingsSwitchRow(
+                    label = stringResource(R.string.reader_behavior_stylus_gestures),
+                    supportingText = stringResource(R.string.reader_behavior_stylus_gestures_description),
+                    checked = settings.stylusGesturesEnabled,
+                    onCheckedChange = {
+                        onSettingsChange { current -> current.copy(stylusGesturesEnabled = it) }
+                    },
+                )
             }
         }
         item {

@@ -112,6 +112,10 @@ internal fun ChapterWebView(
     onReaderInput: () -> Unit = {},
     onImageTapped: (String) -> Unit,
     onHighlightChanged: (HighlightColor, String, ReaderHighlightResult) -> Unit,
+    stylusHighlightColor: HighlightColor = HighlightColor.Yellow,
+    onStylusCircled: (StylusCircledResult) -> Unit = {},
+    onStylusHighlightCreated: (List<String>, HighlightColor) -> Unit = { _, _ -> },
+    onStylusHighlightsErased: (List<String>) -> Unit = {},
     ttsEnabled: Boolean = false,
     onTtsReplacementSelected: (ReaderSelectionData) -> Unit = {},
     readerPopupBridgeHolder: ReaderLookupPopupBridgeCallbackHolder,
@@ -140,6 +144,13 @@ internal fun ChapterWebView(
     val currentOnImageTapped = rememberUpdatedState(onImageTapped)
     val currentOnTtsReplacementSelected = rememberUpdatedState(onTtsReplacementSelected)
     val currentOnHighlightChanged = rememberUpdatedState(onHighlightChanged)
+    val currentStylusHighlightColor = rememberUpdatedState(stylusHighlightColor)
+    val currentOnStylusCircled = rememberUpdatedState(onStylusCircled)
+    val currentOnStylusHighlightCreated = rememberUpdatedState(onStylusHighlightCreated)
+    val currentOnStylusHighlightsErased = rememberUpdatedState(onStylusHighlightsErased)
+    val currentStylusGesturesEnabled = rememberUpdatedState(readerSettings.stylusGesturesEnabled)
+    val currentVerticalWriting = rememberUpdatedState(readerSettings.verticalWriting)
+    val currentSelectionScanLength = rememberUpdatedState(selectionScanLength)
     val currentReaderPopupResourceHandler = rememberUpdatedState(readerPopupResourceHandler)
     val currentReaderPopupFrames = rememberUpdatedState(readerPopupFrames)
     val currentIsWebViewRestoring = rememberUpdatedState(isWebViewRestoring)
@@ -372,13 +383,13 @@ internal fun ChapterWebView(
             }
             webView.ttsEnabled = ttsEnabled
             webView.updateNativePopupTheme(nativePopupDark, nativePopupEInk, nativePopupSurfaces.overlay.toArgb(), nativePopupSurfaces.outline.toArgb())
-            fun selectAt(x: Float, y: Float, onBlankTap: () -> Unit) {
-                val density = webView.resources.displayMetrics.density
+            host.stylusInkOverlay.updateStyle(nativePopupDark, nativePopupEInk)
+            fun selectAtCss(cssX: Float, cssY: Float, onBlankTap: () -> Unit) {
                 webView.evaluateJavascript(
                     ReaderSelectionCommand.SelectText(
-                        x = androidPixelsToCssPixels(x, density),
-                        y = androidPixelsToCssPixels(y, density),
-                        maxLength = selectionScanLength,
+                        x = cssX,
+                        y = cssY,
+                        maxLength = currentSelectionScanLength.value,
                     ).source,
                 ) { result ->
                     val selectionResult = ReaderSelectionResult.fromWebViewResult(result)
@@ -389,6 +400,88 @@ internal fun ChapterWebView(
                     }
                 }
             }
+            fun selectAt(x: Float, y: Float, onBlankTap: () -> Unit) {
+                val density = webView.resources.displayMetrics.density
+                selectAtCss(
+                    cssX = androidPixelsToCssPixels(x, density),
+                    cssY = androidPixelsToCssPixels(y, density),
+                    onBlankTap = onBlankTap,
+                )
+            }
+            fun handleStylusGesture(gesture: StylusGesture) {
+                if (!webView.acceptsReaderUpdates) return
+                when (gesture) {
+                    is StylusGesture.Tap -> {
+                        selectAtCss(gesture.x, gesture.y) { currentOnReaderTapOutside.value() }
+                    }
+                    is StylusGesture.Circle -> {
+                        currentOnReaderInteraction.value()
+                        webView.evaluateJavascript(
+                            ReaderStylusCommand.extractCircledSelection(
+                                points = gesture.points,
+                                maxLength = currentSelectionScanLength.value,
+                            ),
+                        ) { result ->
+                            StylusCircledResult.fromWebViewResult(result)?.let { circled ->
+                                currentOnStylusCircled.value(circled)
+                            }
+                        }
+                    }
+                    is StylusGesture.Line -> {
+                        currentOnReaderInteraction.value()
+                        val color = currentStylusHighlightColor.value
+                        val id = UUID.randomUUID().toString()
+                        webView.evaluateJavascript(
+                            ReaderStylusCommand.highlightStroke(
+                                points = gesture.points,
+                                color = color.rawValue,
+                                id = id,
+                            ),
+                        ) { result ->
+                            val change = ReaderHighlightResult.fromWebViewResult(result) ?: return@evaluateJavascript
+                            currentOnHighlightChanged.value(color, id, change)
+                            val createdIds = when (change) {
+                                is ReaderHighlightCreationResult -> listOf(change.id ?: id)
+                                is ReaderHighlightResult.Batch -> change.changes
+                                    .filterIsInstance<ReaderHighlightCreationResult>()
+                                    .mapNotNull { it.id }
+                                else -> emptyList()
+                            }
+                            if (createdIds.isNotEmpty()) {
+                                currentOnStylusHighlightCreated.value(createdIds, color)
+                            }
+                        }
+                    }
+                    is StylusGesture.Erase -> {
+                        currentOnReaderInteraction.value()
+                        webView.evaluateJavascript(
+                            ReaderStylusCommand.eraseHighlightAtStroke(gesture.points),
+                        ) { result ->
+                            val removedIds = StylusEraseResult.fromWebViewResult(result)?.removedIds.orEmpty()
+                            if (removedIds.isNotEmpty()) {
+                                currentOnStylusHighlightsErased.value(removedIds)
+                            }
+                        }
+                    }
+                }
+            }
+            fun wrapWithStylus(delegate: View.OnTouchListener): View.OnTouchListener =
+                ReaderStylusTouchListener(
+                    delegate = delegate,
+                    inkOverlay = host.stylusInkOverlay,
+                    enabled = { currentStylusGesturesEnabled.value },
+                    isVerticalWriting = { currentVerticalWriting.value },
+                    shouldIgnoreStylusGesture = { event ->
+                        (currentIsWebViewRestoring.value && !host.coveringChapter) ||
+                            webView.isNativeSelectionActive() ||
+                            readerLookupPopupTouchBlocksReaderGesture(
+                                popups = currentReaderPopupFrames.value,
+                                x = androidPixelsToCssPixels(event.x, webView.resources.displayMetrics.density).toDouble(),
+                                y = androidPixelsToCssPixels(event.y, webView.resources.displayMetrics.density).toDouble(),
+                            )
+                    },
+                    onStylusGesture = ::handleStylusGesture,
+                )
             fun shouldIgnoreReaderGestureEvent(event: MotionEvent): Boolean {
                 // A visible chapter cover owns input until the primary is ready.
                 // Its swipe listener can track the next drag without touching the DOM.
@@ -405,10 +498,12 @@ internal fun ChapterWebView(
             when (readerSettings.viewMode) {
                 ReaderViewMode.Continuous -> {
                     webView.bindReaderTouchListener(readerSettings to selectionScanLength) {
-                        ContinuousScrollTouchListener(
-                            shouldIgnoreReaderGesture = ::shouldIgnoreReaderGestureEvent,
-                            onTap = { x, y -> selectAt(x, y) { currentOnReaderTapOutside.value() } },
-                            onScrollGesture = { currentOnReaderInteraction.value() },
+                        wrapWithStylus(
+                            ContinuousScrollTouchListener(
+                                shouldIgnoreReaderGesture = ::shouldIgnoreReaderGestureEvent,
+                                onTap = { x, y -> selectAt(x, y) { currentOnReaderTapOutside.value() } },
+                                onScrollGesture = { currentOnReaderInteraction.value() },
+                            ),
                         )
                     }
                     webView.setOnScrollChangeListener(null)
@@ -470,9 +565,11 @@ internal fun ChapterWebView(
                                 currentOnNavigatePage.value(direction, null)
                             }
                         }
-                        ReaderPageTurnTouchListener(
-                            host, readerSettings.verticalWriting, ordinary,
-                        ) { direction, drag -> currentOnNavigatePage.value(direction, drag) }
+                        wrapWithStylus(
+                            ReaderPageTurnTouchListener(
+                                host, readerSettings.verticalWriting, ordinary,
+                            ) { direction, drag -> currentOnNavigatePage.value(direction, drag) },
+                        )
                     }
                 }
             }
@@ -998,7 +1095,7 @@ internal class HoshiReaderWebView(context: Context) : HoshiWebView(context) {
                 cornerRadius = 20f * density
                 setStroke((1f * density).toInt().coerceAtLeast(1), nativePopupOutline)
             }
-            elevation = 8f * density
+            elevation = if (nativePopupTheme?.second == true) 0f else 8f * density
             val paddingHorizontal = (ReaderHighlightSelectionMenu.colorPickerHorizontalPaddingDp * density).toInt()
             val paddingVertical = (ReaderHighlightSelectionMenu.colorPickerVerticalPaddingDp * density).toInt()
             setPadding(paddingHorizontal, paddingVertical, paddingHorizontal, paddingVertical)
@@ -1018,7 +1115,7 @@ internal class HoshiReaderWebView(context: Context) : HoshiWebView(context) {
         ).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(AndroidColor.TRANSPARENT.toDrawable())
-            elevation = 8f * density
+            elevation = if (nativePopupTheme?.second == true) 0f else 8f * density
             setOnDismissListener {
                 highlightColorPopup = null
                 updateNativeSelectionActivity()
@@ -1286,6 +1383,7 @@ internal fun readerSetupScript(
         systemDark, sasayakiTextColor, sasayakiBackgroundColor, contentLanguageProfile, assets))
     val selectionSupportScript = assets.selectionSupportJs(contentLanguageProfile)
     val selectionScript = assets.selectionJs
+    val stylusScript = if (measurementOnly || previewOnly) "" else assets.readerStylusJs
     val paginationScript = ReaderPaginationScripts.shellScriptWithRestoreToken(
         initialProgress = initialProgress,
         initialFragment = initialFragment,
@@ -1330,6 +1428,7 @@ internal fun readerSetupScript(
           window.hoshiPageTurnPreview = $previewOnly;
           window.hoshiSelection.setupFurigana(${readerJavaScriptStringLiteral(settings.furiganaMode.name)});
           $paginationScript
+          $stylusScript
         })();
     """
 }

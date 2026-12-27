@@ -352,6 +352,13 @@
     <string name="reader_behavior_exit_reader_on_first_back">Exit Reader on First Back</string>
     <string name="reader_behavior_keep_screen_on">Keep Screen On</string>
     <string name="reader_behavior_lock_current_orientation">Lock Current Orientation</string>
+    <string name="reader_behavior_stylus_gestures">Stylus Gestures</string>
+    <string name="reader_behavior_stylus_gestures_description">Tap to look up, circle to define or translate, underline to highlight, and scribble or erase highlights</string>
+    <string name="reader_stylus_copied">Copied to clipboard</string>
+    <string name="reader_stylus_no_translator_copied">No external translator app installed; text copied to clipboard</string>
+    <string name="reader_stylus_highlighted">Highlighted</string>
+    <string name="reader_stylus_erased">Highlight erased</string>
+    <string name="reader_stylus_undo">Undo</string>
     <string name="reader_behavior_open_last_read_book_on_launch">Open Last Read Book on Launch</string>
     <string name="reader_behavior_auto_check_updates">Automatically Check for Updates</string>
     <string name="reader_statistics_pause">Pause statistics</string>
