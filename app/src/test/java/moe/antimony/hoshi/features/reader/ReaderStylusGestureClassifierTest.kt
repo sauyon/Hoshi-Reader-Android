@@ -154,6 +154,34 @@ class ReaderStylusGestureClassifierTest {
         )
         val gVert = ReaderStylusGestureClassifier.classify(vertScribble, isVerticalWriting = true)
         assertTrue("Expected Erase for vertical scribble, got $gVert", gVert is StylusGesture.Erase)
+
+        // Tight vertical back-and-forth scribble directly along a single tategaki column
+        val tightVertScribble = listOf(
+            StylusPoint(408f, 150f),
+            StylusPoint(408f, 230f),
+            StylusPoint(408f, 280f),
+            StylusPoint(411f, 210f),
+            StylusPoint(411f, 155f),
+            StylusPoint(406f, 225f),
+            StylusPoint(406f, 280f),
+            StylusPoint(410f, 205f),
+            StylusPoint(410f, 155f),
+        )
+        val gTight = ReaderStylusGestureClassifier.classify(tightVertScribble, isVerticalWriting = true)
+        assertTrue("Expected Erase for tight vertical scribble, got $gTight", gTight is StylusGesture.Erase)
+
+        // Classic diagonal zigzag scribble across a vertical highlight
+        val zigzag = listOf(
+            StylusPoint(390f, 150f),
+            StylusPoint(430f, 170f),
+            StylusPoint(390f, 190f),
+            StylusPoint(430f, 210f),
+            StylusPoint(390f, 230f),
+            StylusPoint(430f, 250f),
+            StylusPoint(390f, 270f),
+        )
+        val gZigzag = ReaderStylusGestureClassifier.classify(zigzag, isVerticalWriting = true)
+        assertTrue("Expected Erase for diagonal zigzag scribble, got $gZigzag", gZigzag is StylusGesture.Erase)
     }
 
     @Test

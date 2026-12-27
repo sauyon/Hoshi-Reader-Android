@@ -89,7 +89,7 @@ internal object ReaderStylusGestureClassifier {
         val absSweep = abs(centroidSweep)
         val endpointDist = hypot(last.x - first.x, last.y - first.y)
 
-        if (isScribbleErase(simplified, pathLength, diagonal, absSweep)) {
+        if (isScribbleErase(simplified, pathLength, diagonal)) {
             return StylusGesture.Erase(points = simplified, bounds = bounds)
         }
 
@@ -110,12 +110,9 @@ internal object ReaderStylusGestureClassifier {
         points: List<StylusPoint>,
         pathLength: Float,
         diagonal: Float,
-        absCentroidSweep: Float,
     ): Boolean {
-        if (points.size < 6 || diagonal < 18f) return false
-        if (pathLength < diagonal * 1.9f) return false
-        // A circle sweeps consistently around its center; a scribble oscillates back and forth.
-        if (absCentroidSweep >= 3.2f) return false
+        if (points.size < 4 || diagonal < 16f) return false
+        if (pathLength < diagonal * 1.75f) return false
 
         val coarse = simplify(points, TURN_SEGMENT_MIN_PX)
         if (coarse.size < 4) return false
@@ -130,7 +127,7 @@ internal object ReaderStylusGestureClassifier {
             val len2 = hypot(v2x, v2y)
             if (len1 < TURN_SEGMENT_MIN_PX || len2 < TURN_SEGMENT_MIN_PX) continue
             val cosTheta = (v1x * v2x + v1y * v2y) / (len1 * len2)
-            // >= ~110 degree reversal
+            // >= ~110 degree hairpin reversal (circles turn smoothly and never produce these).
             if (cosTheta <= -0.34f) {
                 sharpReversals++
             }
