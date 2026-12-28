@@ -235,6 +235,7 @@ internal object ReaderStylusCommand {
 internal data class StylusCircledResult(
     val text: String,
     val sentence: String = "",
+    val context: String = "",
     val count: Int = 0,
 ) {
     companion object {

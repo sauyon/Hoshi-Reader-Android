@@ -117,6 +117,8 @@ internal fun ChapterWebView(
     onStylusCircled: (StylusCircledResult) -> Unit = {},
     onStylusHighlightCreated: (List<String>, HighlightColor) -> Unit = { _, _ -> },
     onStylusHighlightsErased: (List<String>) -> Unit = {},
+    onSelectionTranslate: (ReaderSelectionData) -> Unit = {},
+    onSelectionAskGemini: (ReaderSelectionData) -> Unit = {},
     ttsEnabled: Boolean = false,
     onTtsReplacementSelected: (ReaderSelectionData) -> Unit = {},
     readerPopupBridgeHolder: ReaderLookupPopupBridgeCallbackHolder,
@@ -149,6 +151,8 @@ internal fun ChapterWebView(
     val currentOnStylusCircled = rememberUpdatedState(onStylusCircled)
     val currentOnStylusHighlightCreated = rememberUpdatedState(onStylusHighlightCreated)
     val currentOnStylusHighlightsErased = rememberUpdatedState(onStylusHighlightsErased)
+    val currentOnSelectionTranslate = rememberUpdatedState(onSelectionTranslate)
+    val currentOnSelectionAskGemini = rememberUpdatedState(onSelectionAskGemini)
     val currentStylusGesturesEnabled = rememberUpdatedState(readerSettings.stylusGesturesEnabled)
     val currentVerticalWriting = rememberUpdatedState(readerSettings.verticalWriting)
     val currentSelectionScanLength = rememberUpdatedState(selectionScanLength)
@@ -332,6 +336,8 @@ internal fun ChapterWebView(
                     currentOnHighlightChanged.value(color, id, result)
                 }
                 this.onTtsReplacementSelected = { selection -> currentOnTtsReplacementSelected.value(selection) }
+                this.onSelectionTranslate = { selection -> currentOnSelectionTranslate.value(selection) }
+                this.onSelectionAskGemini = { selection -> currentOnSelectionAskGemini.value(selection) }
                 hideForReaderRestore()
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 addJavascriptInterface(ReaderPageBridge(this, { currentRestoreToken.value },
@@ -837,12 +843,21 @@ internal class HoshiReaderWebView(context: Context) : HoshiWebView(context) {
             nativeSelectionActionMode?.invalidate()
         }
     var onTtsReplacementSelected: (ReaderSelectionData) -> Unit = {}
+    var onSelectionTranslate: (ReaderSelectionData) -> Unit = {}
+    var onSelectionAskGemini: (ReaderSelectionData) -> Unit = {}
     fun captureTtsReplacementSelection(mode: ActionMode) {
         if (!ttsEnabled) return
         evaluateJavascript(ReaderSelectionCommand.NativeContext.source) { result ->
             val selection = ReaderSelectionBridgePayload.fromJson(result.orEmpty()) ?: return@evaluateJavascript
             mode.finish()
             if (ttsEnabled) onTtsReplacementSelected(selection)
+        }
+    }
+    fun captureNativeSelectionAction(mode: ActionMode, onCaptured: (ReaderSelectionData) -> Unit) {
+        evaluateJavascript(ReaderSelectionCommand.NativeContext.source) { result ->
+            val selection = ReaderSelectionBridgePayload.fromJson(result.orEmpty()) ?: return@evaluateJavascript
+            mode.finish()
+            onCaptured(selection)
         }
     }
     private var readerTouchListener: View.OnTouchListener? = null
@@ -1219,6 +1234,8 @@ internal class HoshiReaderWebView(context: Context) : HoshiWebView(context) {
         readerTouchListenerKey = null
         clearNativeSelectionState()
         onTtsReplacementSelected = {}
+        onSelectionTranslate = {}
+        onSelectionAskGemini = {}
         onHighlightChanged = { _, _, _ -> }
     }
 }
@@ -1245,6 +1262,14 @@ private class ReaderHighlightActionModeCallback(
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
         if (item.itemId == 0x484920) {
             webView.captureTtsReplacementSelection(mode)
+            return true
+        }
+        if (item.itemId == 0x484921) {
+            webView.captureNativeSelectionAction(mode, webView.onSelectionTranslate)
+            return true
+        }
+        if (item.itemId == 0x484922) {
+            webView.captureNativeSelectionAction(mode, webView.onSelectionAskGemini)
             return true
         }
         if (item.itemId == ReaderHighlightSelectionMenu.parentItemId) {
@@ -1277,6 +1302,14 @@ private class ReaderHighlightActionModeCallback(
     private fun addHighlightMenu(menu: Menu) {
         if (!webView.ttsEnabled) menu.removeItem(0x484920)
         else if (menu.findItem(0x484920) == null) menu.add(ReaderHighlightSelectionMenu.groupId, 0x484920, 1, R.string.tts_replace).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        if (menu.findItem(0x484921) == null) {
+            menu.add(ReaderHighlightSelectionMenu.groupId, 0x484921, 2, R.string.external_lookup_translate)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
+        if (menu.findItem(0x484922) == null) {
+            menu.add(ReaderHighlightSelectionMenu.groupId, 0x484922, 3, R.string.reader_gemini_title)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
         if (menu.findItem(ReaderHighlightSelectionMenu.parentItemId) != null) return
         ReaderHighlightSelectionMenu.actionModeItems.forEach { item ->
             menu.add(

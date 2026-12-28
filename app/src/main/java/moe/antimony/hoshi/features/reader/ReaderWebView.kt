@@ -190,6 +190,13 @@ fun ReaderWebView(
     }
     var stylusBanner by remember(bookRoot) { mutableStateOf<ReaderStylusBanner?>(null) }
     var stylusHighlightColor by remember(bookRoot) { mutableStateOf(HighlightColor.Yellow) }
+    val translationClient = remember { InAppTranslationClient() }
+    var translationRequest by remember(bookRoot) { mutableStateOf<ReaderTranslationRequest?>(null) }
+    val geminiController = remember(bookRoot) { ReaderGeminiWebViewController() }
+    var showGeminiDrawer by remember(bookRoot) { mutableStateOf(false) }
+    DisposableEffect(geminiController) {
+        onDispose { geminiController.destroy() }
+    }
     LaunchedEffect(bookRoot, bookRepository) {
         highlights = if (bookRoot != null) {
             bookRepository.loadHighlights(bookRoot)
@@ -315,6 +322,22 @@ fun ReaderWebView(
     val readerPosition = stateHolder.readerPosition
     LaunchedEffect(readerPosition.displayedPosition) {
         stylusBanner = null
+    }
+    val openGeminiForPassage: (String, String, String) -> Unit = { selectedText, sentence, surroundingContext ->
+        val chapterTitle = ReaderChapterLabels.sectionLabelForIndex(
+            book = book,
+            chapterIndex = readerPosition.displayedPosition.index,
+        )
+        val passage = GeminiReadingPassage(
+            text = selectedText,
+            sentenceContext = surroundingContext.ifBlank { sentence },
+            bookTitle = book.title,
+            chapterTitle = chapterTitle,
+        )
+        geminiController.preparePrompt(context, GeminiPromptBuilder.buildPrompt(passage))
+        stylusBanner = null
+        translationRequest = null
+        showGeminiDrawer = true
     }
     val paragraphMode = effectiveSettings.viewMode == ReaderViewMode.Paginated && effectiveSettings.paragraphMode
     val continuousBook = effectiveSettings.viewMode == ReaderViewMode.Continuous
@@ -2466,6 +2489,7 @@ fun ReaderWebView(
                                 stylusBanner = ReaderStylusBanner.CircledSelection(
                                     text = circled.text,
                                     sentence = circled.sentence,
+                                    surroundingContext = circled.context,
                                 )
                             },
                             onStylusHighlightCreated = { ids, color ->
@@ -2479,6 +2503,17 @@ fun ReaderWebView(
                                     persistHighlights(current.filterNot { it.id in idSet })
                                     stylusBanner = ReaderStylusBanner.HighlightErased(removed)
                                 }
+                            },
+                            onSelectionTranslate = { selection ->
+                                stylusBanner = null
+                                translationRequest = ReaderTranslationRequest(
+                                    text = selection.text,
+                                    sentence = selection.sentence,
+                                    surroundingContext = selection.sentence,
+                                )
+                            },
+                            onSelectionAskGemini = { selection ->
+                                openGeminiForPassage(selection.text, selection.sentence, selection.sentence)
                             },
                             ttsEnabled = ttsEnabled,
                             onTtsReplacementSelected = { selection -> if (ttsEnabled) ttsSelection = selection },
@@ -2560,9 +2595,16 @@ fun ReaderWebView(
         stylusBanner?.let { banner ->
             ReaderStylusActionBar(
                 banner = banner,
-                onTranslate = { text ->
-                    launchStylusTranslateOrShare(context, text)
+                onTranslate = { circled ->
                     stylusBanner = null
+                    translationRequest = ReaderTranslationRequest(
+                        text = circled.text,
+                        sentence = circled.sentence,
+                        surroundingContext = circled.surroundingContext,
+                    )
+                },
+                onAskGemini = { circled ->
+                    openGeminiForPassage(circled.text, circled.sentence, circled.surroundingContext)
                 },
                 onCopy = { text ->
                     copyStylusTextToClipboard(context, text)
@@ -2619,6 +2661,26 @@ fun ReaderWebView(
             onReadingSettings = stateHolder::openAppearanceFromMenu,
             onStatistics = stateHolder::openStatisticsFromMenu,
             onTts = if (ttsAvailable) ({ stateHolder.dismissReaderMenu(); ttsAtReadingPosition(false); showTts = true }) else null,
+            onGemini = {
+                stateHolder.dismissReaderMenu()
+                if (geminiController.latestPrompt.isNullOrBlank()) {
+                    val chapterTitle = ReaderChapterLabels.sectionLabelForIndex(
+                        book = book,
+                        chapterIndex = readerPosition.displayedPosition.index,
+                    )
+                    geminiController.preparePrompt(
+                        context,
+                        GeminiPromptBuilder.buildPrompt(
+                            GeminiReadingPassage(
+                                text = "",
+                                bookTitle = book.title,
+                                chapterTitle = chapterTitle,
+                            ),
+                        ),
+                    )
+                }
+                showGeminiDrawer = true
+            },
             onSasayaki = if (sasayakiSettings.enabled && bookRoot != null) {
                 {
                     stateHolder.openSasayakiFromMenu(
@@ -2824,6 +2886,25 @@ fun ReaderWebView(
                 bottomSafeAreaPadding = stableNavigationBarPadding,
                 overSheet = showGoTo,
                 onDismiss = stateHolder::dismissFullscreenImage,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        translationRequest?.let { request ->
+            ReaderTranslationSheet(
+                request = request,
+                client = translationClient,
+                onAskGemini = { req ->
+                    openGeminiForPassage(req.text, req.sentence, req.surroundingContext)
+                },
+                onCopy = { text -> copyStylusTextToClipboard(context, text) },
+                onDismiss = { translationRequest = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (showGeminiDrawer) {
+            ReaderGeminiDrawer(
+                controller = geminiController,
+                onDismiss = { showGeminiDrawer = false },
                 modifier = Modifier.fillMaxSize(),
             )
         }

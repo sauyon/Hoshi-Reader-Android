@@ -3,9 +3,6 @@ package moe.antimony.hoshi.features.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -45,6 +42,7 @@ internal sealed interface ReaderStylusBanner {
     data class CircledSelection(
         val text: String,
         val sentence: String,
+        val surroundingContext: String = "",
     ) : ReaderStylusBanner
 
     data class HighlightCreated(
@@ -59,12 +57,13 @@ internal sealed interface ReaderStylusBanner {
 
 /**
  * Compact, high-contrast e-ink-friendly action pill shown after stylus gestures
- * (Circle -> Translate / Copy / Highlight; Line -> Color switch / Undo; Erase -> Undo).
+ * (Circle -> Translate / Gemini / Copy / Highlight; Line -> Color switch / Undo; Erase -> Undo).
  */
 @Composable
 internal fun ReaderStylusActionBar(
     banner: ReaderStylusBanner,
-    onTranslate: (String) -> Unit,
+    onTranslate: (ReaderStylusBanner.CircledSelection) -> Unit,
+    onAskGemini: (ReaderStylusBanner.CircledSelection) -> Unit,
     onCopy: (String) -> Unit,
     onHighlightCircled: () -> Unit,
     onRecolorHighlight: (List<String>, HighlightColor) -> Unit,
@@ -100,7 +99,7 @@ internal fun ReaderStylusActionBar(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (banner) {
@@ -118,7 +117,12 @@ internal fun ReaderStylusActionBar(
                     StylusPillButton(
                         label = stringResource(R.string.external_lookup_translate),
                         emphasized = true,
-                        onClick = { onTranslate(banner.text) },
+                        onClick = { onTranslate(banner) },
+                    )
+                    StylusPillButton(
+                        label = stringResource(R.string.reader_gemini_title),
+                        emphasized = false,
+                        onClick = { onAskGemini(banner) },
                     )
                     StylusPillButton(
                         label = stringResource(R.string.action_copy),
@@ -221,7 +225,8 @@ private fun StylusPillButton(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
         )
     }
 }
@@ -231,58 +236,3 @@ internal fun copyStylusTextToClipboard(context: Context, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("hoshi-stylus-selection", text))
     Toast.makeText(context, R.string.reader_stylus_copied, Toast.LENGTH_SHORT).show()
 }
-
-/**
- * Translates or shares circled text using Android ACTION_PROCESS_TEXT (preferring an external
- * translator app over Hoshi itself), falling back to ACTION_SEND share sheet, and finally
- * copying to clipboard if the e-ink device has no external text handler installed.
- */
-internal fun launchStylusTranslateOrShare(context: Context, text: String) {
-    val trimmed = text.trim()
-    if (trimmed.isEmpty()) return
-
-    val processTextIntent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_PROCESS_TEXT, trimmed)
-        putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-    }
-    val externalProcessHandlers = queryIntentActivitiesCompat(context.packageManager, processTextIntent)
-        .filter { it.activityInfo?.packageName != context.packageName }
-    if (externalProcessHandlers.isNotEmpty()) {
-        val target = externalProcessHandlers.first().activityInfo
-        val launch = if (externalProcessHandlers.size == 1 && target != null) {
-            Intent(processTextIntent).setClassName(target.packageName, target.name)
-        } else {
-            Intent.createChooser(processTextIntent, context.getString(R.string.external_lookup_translate))
-        }
-        runCatching {
-            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-    }
-
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, trimmed)
-    }
-    val externalSendHandlers = queryIntentActivitiesCompat(context.packageManager, sendIntent)
-        .filter { it.activityInfo?.packageName != context.packageName }
-    if (externalSendHandlers.isNotEmpty()) {
-        val chooser = Intent.createChooser(sendIntent, context.getString(R.string.external_lookup_translate))
-        runCatching {
-            context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-    }
-
-    copyStylusTextToClipboard(context, trimmed)
-    Toast.makeText(context, R.string.reader_stylus_no_translator_copied, Toast.LENGTH_LONG).show()
-}
-
-@Suppress("DEPRECATION")
-private fun queryIntentActivitiesCompat(pm: PackageManager, intent: Intent) =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-    } else {
-        pm.queryIntentActivities(intent, 0)
-    }

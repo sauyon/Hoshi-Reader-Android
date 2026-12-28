@@ -152,6 +152,7 @@ enum class ReaderMenuDestination {
     Statistics,
     Sasayaki,
     Tts,
+    Gemini,
 }
 
 data class ReaderSasayakiBottomPlaybackControls(
@@ -343,7 +344,9 @@ fun readerBottomMenuVisualOrder(
     showStatistics: Boolean,
     showSasayaki: Boolean,
     showTts: Boolean = false,
+    showGemini: Boolean = false,
 ): List<ReaderMenuDestination> = buildList {
+    if (showGemini) add(ReaderMenuDestination.Gemini)
     if (showTts) add(ReaderMenuDestination.Tts)
     if (showSasayaki) add(ReaderMenuDestination.Sasayaki)
     if (showStatistics) add(ReaderMenuDestination.Statistics)

@@ -207,6 +207,37 @@
     return rA.compareBoundaryPoints(Range.START_TO_START, rB);
   }
 
+  function extractBlockContextText(node, fallbackSentence) {
+    var base = (fallbackSentence || '').trim();
+    var el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    var block = el && el.closest ? el.closest('p, div, li, blockquote, section, article') : null;
+    if (!block) return base;
+    var walker = createTextWalker(block);
+    var parts = [];
+    var current;
+    var totalLen = 0;
+    while ((current = walker.nextNode())) {
+      var chunk = current.textContent || '';
+      if (!chunk) continue;
+      parts.push(chunk);
+      totalLen += chunk.length;
+      if (totalLen > 600) break;
+    }
+    var blockText = parts.join('').replace(/\s+/g, ' ').trim();
+    if (!blockText || blockText.length <= base.length) return base;
+    if (blockText.length <= 320) return blockText;
+    if (base) {
+      var idx = blockText.indexOf(base);
+      if (idx >= 0) {
+        var half = Math.max(0, Math.floor((320 - base.length) / 2));
+        var start = Math.max(0, idx - half);
+        var end = Math.min(blockText.length, start + 320);
+        return blockText.slice(start, end).trim();
+      }
+    }
+    return base || blockText.slice(0, 320).trim();
+  }
+
   function buildSelectionSegments(range, maxLength) {
     var segments = global.hoshiReaderDomText
       ? global.hoshiReaderDomText.selectedTextSegments(range)
@@ -371,9 +402,11 @@
         });
       }
 
+      var surroundingContext = extractBlockContextText(first.node, sentenceContext.sentence || fullText);
       return {
         text: fullText,
         sentence: sentenceContext.sentence || fullText,
+        context: surroundingContext || sentenceContext.sentence || fullText,
         count: fullText.length
       };
     },

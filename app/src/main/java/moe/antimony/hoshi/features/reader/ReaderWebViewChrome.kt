@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
@@ -474,6 +475,7 @@ internal fun BoxScope.ReaderBottomChrome(
     onSasayaki: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onTts: (() -> Unit)? = null,
+    onGemini: (() -> Unit)? = null,
     metrics: ReaderBottomChromeMetrics,
     visible: Boolean = true,
     pageSheet: ReaderPageSheet? = null,
@@ -558,7 +560,7 @@ internal fun BoxScope.ReaderBottomChrome(
         visible = showFabs, expanded = showFabs && menuExpanded, onToggle = onMenu, eInkMode = settings.eInkMode,
         bottomRowClearance = controlsHeight - buttonSize,
         onGoTo = onGoTo, onDisplaySettings = onDisplaySettings, onReadingSettings = onReadingSettings,
-        onStatistics = onStatistics, onSasayaki = onSasayaki, onTts = onTts,
+        onStatistics = onStatistics, onSasayaki = onSasayaki, onTts = onTts, onGemini = onGemini,
         modifier = Modifier.align(Alignment.BottomEnd)
             .statusBarsPadding()
             .windowInsetsPadding(safeArea)
@@ -763,6 +765,7 @@ private fun ReaderFabMenu(
     onStatistics: (() -> Unit)?,
     onSasayaki: (() -> Unit)?,
     onTts: (() -> Unit)?,
+    onGemini: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var dismissedBySelection by remember { mutableStateOf(false) }
@@ -788,7 +791,7 @@ private fun ReaderFabMenu(
             // A destination opens a modal window in the same frame. Manual dismissal keeps Material's exit.
             if (!expanded && dismissedBySelection) return@FloatingActionButtonMenu
             readerBottomMenuVisualOrder(
-                showStatistics = onStatistics != null, showSasayaki = onSasayaki != null, showTts = onTts != null,
+                showStatistics = onStatistics != null, showSasayaki = onSasayaki != null, showTts = onTts != null, showGemini = onGemini != null,
             ).forEach { destination ->
                 val (label, action) = when (destination) {
                     ReaderMenuDestination.Display -> R.string.settings_display to onDisplaySettings
@@ -797,6 +800,7 @@ private fun ReaderFabMenu(
                     ReaderMenuDestination.Statistics -> R.string.reader_statistics to onStatistics
                     ReaderMenuDestination.Sasayaki -> R.string.sasayaki_title to onSasayaki
                     ReaderMenuDestination.Tts -> R.string.tts_title to onTts
+                    ReaderMenuDestination.Gemini -> R.string.reader_gemini_title to onGemini
                 }
                 if (action != null) {
                     HoshiFabMenuItem(label, readerBottomMenuIcon(destination), expanded) {
@@ -819,6 +823,7 @@ internal fun readerBottomMenuIcon(destination: ReaderMenuDestination): ImageVect
         ReaderMenuDestination.Statistics -> HoshiIcons.Statistics
         ReaderMenuDestination.Tts -> HoshiIcons.TextToSpeech
         ReaderMenuDestination.Sasayaki -> HoshiIcons.Audiobook
+        ReaderMenuDestination.Gemini -> Icons.Rounded.AutoAwesome
     }
 
 @Composable

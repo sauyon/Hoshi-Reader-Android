@@ -118,6 +118,8 @@ jobs:
             "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             :app:testDebugUnitTest \
             --tests "moe.antimony.hoshi.features.reader.ReaderStylusGestureClassifierTest" \
+            --tests "moe.antimony.hoshi.features.reader.InAppTranslationClientTest" \
+            --tests "moe.antimony.hoshi.features.reader.GeminiPromptBuilderTest" \
             --tests "moe.antimony.hoshi.features.display.EInkDeviceDetectorTest" \
             --tests "moe.antimony.hoshi.features.display.AppDisplaySettingsRepositoryTest" \
             --tests "moe.antimony.hoshi.features.reader.ReaderSettingsRepositoryTest" \
